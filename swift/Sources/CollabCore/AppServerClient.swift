@@ -51,7 +51,8 @@ public actor AppServerClient {
     private var exitError: AppServerError?
     private var readTask: Task<Void, Never>?
     private var stderrTask: Task<Void, Never>?
-    private var exitCodes: AsyncStream<Int32>?
+    private var statusTask: Task<Int32, Never>?
+    private var graceTask: Task<Void, Never>?
 
     public init(executable: URL, arguments: [String] = ["app-server"], environment: [String: String]) {
         self.executable = executable
@@ -99,7 +100,24 @@ public actor AppServerClient {
         }
         process = p
         stdin = inPipe.fileHandleForWriting
-        exitCodes = exits
+        let st = Task<Int32, Never> {
+            for await c in exits { return c }
+            return -1
+        }
+        statusTask = st
+        // 子が終わってから 1 秒たっても標準出力・標準エラーが閉じない（孫が握っている）ときは、読むのをやめる。
+        let outH = outPipe.fileHandleForReading, errH = errPipe.fileHandleForReading
+        graceTask = Task.detached {
+            _ = await st.value
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            if Task.isCancelled { return }
+            outH.readabilityHandler = nil
+            errH.readabilityHandler = nil
+            chunkCont.finish()
+            errCont.finish()
+            try? outH.close()
+            try? errH.close()
+        }
         stderrTask = Task {
             for await d in errChunks { tail.append(d) }
         }
@@ -195,9 +213,9 @@ public actor AppServerClient {
     }
 
     private func processEnded() async {
-        var status: Int32 = -1
-        if let exits = exitCodes { for await c in exits { status = c; break } }
+        let status = await statusTask?.value ?? -1
         _ = await stderrTask?.value
+        graceTask?.cancel()
         let e = AppServerError.exited(status: status, stderr: stderrTail.text)
         exitError = e
         let waiting = pending

@@ -19,6 +19,11 @@ exit)
   echo "fake: dying" >&2
   exit 3
   ;;
+grandchild)
+  read -r a
+  sleep 30 &
+  exit 3
+  ;;
 unknown)
   read -r a
   ia=$(getid "$a")

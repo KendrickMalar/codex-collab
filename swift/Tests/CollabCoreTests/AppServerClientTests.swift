@@ -81,4 +81,19 @@ private func makeClient(_ fixture: String, mode: String = "replay") -> AppServer
         }
         await c.stop()
     }
+
+    @Test func grandchildHoldingPipesDoesNotHang() async throws {
+        let c = makeClient("turn-step123.ndjson", mode: "grandchild")
+        try await c.start()
+        let clock = ContinuousClock()
+        let t0 = clock.now
+        do {
+            _ = try await c.request("x", .object([:]))
+            Issue.record("should have thrown")
+        } catch AppServerError.exited(let status, _) {
+            #expect(status == 3)
+        }
+        await c.stop()
+        #expect(clock.now - t0 < .seconds(5))
+    }
 }
