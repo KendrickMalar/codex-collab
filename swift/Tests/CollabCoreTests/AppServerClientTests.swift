@@ -97,3 +97,28 @@ private func makeClient(_ fixture: String, mode: String = "replay") -> AppServer
         #expect(clock.now - t0 < .seconds(5))
     }
 }
+
+@Suite struct AppServerClientRespondErrorTests {
+    @Test func respondErrorSendsJSONRPCError() async throws {
+        let record = FileManager.default.temporaryDirectory.appendingPathComponent("rec-\(UUID().uuidString)")
+        var env = ProcessInfo.processInfo.environment
+        env["FAKE_RECORD"] = record.path
+        let c = AppServerClient(
+            executable: URL(fileURLWithPath: "/bin/bash"),
+            arguments: [fixtures.appendingPathComponent("fake-app-server.sh").path, "/dev/null", "job"],
+            environment: env)
+        try await c.start()
+        await c.respondError(id: .int(5), code: -32601, message: "method not supported")
+        // stop は子を止めるので、fake が行を書き終えるのを先に待つ。
+        var text = ""
+        for _ in 0..<100 {
+            text = (try? String(contentsOf: record, encoding: .utf8)) ?? ""
+            if text.hasSuffix("\n") { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        await c.stop()
+        let line = text.split(separator: "\n").first.map(String.init)
+        let v = try JSONDecoder().decode(JSONValue.self, from: Data(try #require(line).utf8))
+        #expect(v == ["id": 5, "error": ["code": -32601, "message": "method not supported"]])
+    }
+}

@@ -163,6 +163,13 @@ public actor AppServerClient {
         try? stdin.write(contentsOf: line)
     }
 
+    /// サーバーからの頼みへの誤りの返事（扱えない頼みなど。-32601 は method not supported）。
+    public func respondError(id: JSONValue, code: Int, message: String) async {
+        let msg: JSONValue = ["id": id, "error": ["code": .int(code), "message": .string(message)]]
+        guard let stdin, let line = try? encodeLine(msg) else { return }
+        try? stdin.write(contentsOf: line)
+    }
+
     public func stop() async {
         try? stdin?.close()
         stdin = nil

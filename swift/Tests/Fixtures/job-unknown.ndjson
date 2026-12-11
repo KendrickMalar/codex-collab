@@ -1,0 +1,8 @@
+{"id":1,"result":{"userAgent":"fake"}}
+{"id":2,"result":{"thread":{"id":"t-unknown"}}}
+{"id":3,"result":{"turn":{"id":"u-unknown","status":"inProgress"}}}
+{"method":"totally/unknown","params":{"x":1}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"m1","text":"first"}}}
+{"method":"another/unknown/thing"}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"m2","text":"done after unknowns"}}}
+{"method":"turn/completed","params":{"threadId":"t-unknown","turn":{"id":"u-unknown","status":"completed","error":null}}}
