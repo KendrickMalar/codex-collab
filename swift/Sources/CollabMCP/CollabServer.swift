@@ -18,34 +18,44 @@ public func pingJSON(environment: [String: String] = ProcessInfo.processInfo.env
     return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{\"ok\":false}"
 }
 
-public func makeServer() async -> Server {
+public func makeServer(host: ToolHost = ToolHost()) async -> Server {
     let server = Server(
         name: "collab",
         version: collabVersion,
         capabilities: .init(tools: .init(listChanged: false))
     )
+    let ping = Tool(
+        name: "ping",
+        description: "動作確認用。バージョンと環境を返す。",
+        inputSchema: .object(["type": .string("object"), "properties": .object([:])])
+    )
     await server.withMethodHandler(ListTools.self) { _ in
-        .init(tools: [
-            Tool(
-                name: "ping",
-                description: "動作確認用。バージョンと環境を返す。",
-                inputSchema: .object(["type": .string("object"), "properties": .object([:])])
-            )
-        ])
+        .init(tools: [ping] + ToolHost.tools)
     }
     await server.withMethodHandler(CallTool.self) { params in
-        switch params.name {
-        case "ping":
+        if params.name == "ping" {
             return .init(content: [.text(text: pingJSON(), annotations: nil, _meta: nil)], isError: false)
-        default:
-            return .init(content: [.text(text: "unknown tool: \(params.name)", annotations: nil, _meta: nil)], isError: true)
         }
+        if let r = await host.call(name: params.name, arguments: params.arguments) { return r }
+        return .init(content: [.text(text: "知らない道具です: \(params.name)", annotations: nil, _meta: nil)], isError: true)
     }
     return server
 }
 
-public func runStdioServer() async throws {
-    let server = await makeServer()
+/// 標準入出力で MCP を動かす。標準入力の終わり・SIGTERM で、走っている依頼を止めてから返る。
+public func runStdioServer(host: ToolHost = ToolHost()) async throws {
+    let server = await makeServer(host: host)
+    signal(SIGTERM, SIG_IGN)
+    let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
+    term.setEventHandler {
+        Task {
+            await host.shutdownAll()
+            exit(0)
+        }
+    }
+    term.resume()
     try await server.start(transport: StdioTransport())
     await server.waitUntilCompleted()
+    await host.shutdownAll()
+    term.cancel()
 }

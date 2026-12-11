@@ -18,7 +18,11 @@ let package = Package(
         ),
         .target(
             name: "CollabMCP",
-            dependencies: [.product(name: "MCP", package: "swift-sdk")]
+            dependencies: ["CollabCore", .product(name: "MCP", package: "swift-sdk")]
+        ),
+        .testTarget(
+            name: "CollabMCPTests",
+            dependencies: ["CollabMCP", "CollabCore", .product(name: "MCP", package: "swift-sdk")]
         ),
         .executableTarget(
             name: "collab-mcp",

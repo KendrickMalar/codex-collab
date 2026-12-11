@@ -150,6 +150,9 @@ public actor Job {
         }
     }
 
+    /// 今の状態を待たずに返す。
+    public func peek() -> JobSnapshot { snapshot() }
+
     public func answer(approvalId: String, accept: Bool) async throws {
         guard approvals.contains(where: { $0.pending.approvalId == approvalId }) else {
             throw JobError.unknownApproval(approvalId)
