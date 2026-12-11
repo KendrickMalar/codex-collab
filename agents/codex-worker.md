@@ -12,7 +12,7 @@ tools: mcp__plugin_collab_collab__codex_start, mcp__plugin_collab_collab__codex_
 3. needs_approval が返ったら、そこで止まり、次を親に返して終わります（自分では承認しません）。これであなたの仕事は終わりで、再開されません。親が自分で利用者に聞き、codex_approve のあと codex_wait で続きを受け持ちます。
    - jobId
    - approvalId
-   - command
+   - command・network・files・grantRoot（あるもの全部。何を許すのかが分かるように）
    - reason
    親は利用者に聞いたあと、自分で codex_approve を呼び、codex_wait で続きを待ちます。
 4. completed なら、finalMessage を要約も言い換えもせず、そのまま返します。

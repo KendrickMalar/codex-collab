@@ -61,7 +61,9 @@ public actor ToolHost {
             description: """
             依頼の状態を待って返す（running でなくなるか timeoutSeconds で返る。既定 45 秒、1〜55 秒）。\
             running が返ったら、もう一度 codex_wait を呼ぶ。\
-            needs_approval が返ったら、command と reason を利用者に平易に示して AskUserQuestion で聞き、codex_approve で返す。\
+            needs_approval が返ったら、approval の中身を利用者に平易に示して AskUserQuestion で聞き、codex_approve で返す。\
+            示すもの: command（流すコマンド）、network（通信の相手）、files（書き換えるファイル。kind が fileChange のとき）、\
+            grantRoot（この下への書き込みをまとめて許すよう求めているフォルダ）、reason（codex の言う理由）。あるものを全部、そのまま見せる。\
             利用者に聞かずに accept しない。\
             completed なら finalMessage が codex の答え。failed・interrupted なら error を見る。
             """,
@@ -73,6 +75,7 @@ public actor ToolHost {
             name: "codex_approve",
             description: """
             codex の承認待ちに、利用者の答えを返す。必ず AskUserQuestion で利用者に聞いてから呼ぶ。\
+            聞くときは、何を許すのか（command・network・files・grantRoot のうちあるもの）と reason を平易に示す。\
             decision は accept（許す）か decline（断る）。返事の後は codex_wait で続きを待つ。
             """,
             inputSchema: schema([

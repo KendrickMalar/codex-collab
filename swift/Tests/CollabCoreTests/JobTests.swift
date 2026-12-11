@@ -237,6 +237,57 @@ struct JobHarness {
         #expect(await h.job.wait(timeout: .seconds(1)).status == .completed)
     }
 
+    @Test func fileChangeApprovalCarriesFiles() async throws {
+        let fx = FileManager.default.temporaryDirectory.appendingPathComponent("job-fc-\(UUID().uuidString).ndjson")
+        try """
+        {"id":1,"result":{}}
+        {"id":2,"result":{"thread":{"id":"t1"}}}
+        {"id":3,"result":{"turn":{"id":"u1","status":"inProgress"}}}
+        {"method":"item/started","params":{"threadId":"t1","turnId":"u1","item":{"type":"fileChange","id":"fc1","status":"inProgress","changes":[{"path":"/tmp/work/a.txt","kind":{"type":"add"},"diff":"+a"},{"path":"/tmp/work/b.txt","kind":{"type":"update"},"diff":"-b"}]}}}
+        {"method":"item/fileChange/requestApproval","id":5,"params":{"threadId":"t1","turnId":"u1","itemId":"fc1","startedAtMs":1,"reason":"need write","grantRoot":"/tmp/work"}}
+        {"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u1","status":"completed"}}}
+
+        """.write(to: fx, atomically: true, encoding: .utf8)
+        let h = JobHarness(fixture: fx.path, write: true)
+        let run = Task { await h.job.run() }
+        let s = await h.job.wait(timeout: .seconds(10))
+        #expect(s.status == .needsApproval)
+        let a = try #require(s.approval)
+        #expect(a.kind == "fileChange")
+        #expect(a.files == ["/tmp/work/a.txt", "/tmp/work/b.txt"])
+        #expect(a.grantRoot == "/tmp/work")
+        #expect(a.reason == "need write")
+        #expect(a.command == nil)
+        let pending = try #require(h.sink.all.first { $0.kind == .approvalPending })
+        #expect(pending.payload?["files"] == ["/tmp/work/a.txt", "/tmp/work/b.txt"])
+        #expect(s.recentActivity.last?.contains("/tmp/work/a.txt") == true)
+        try await h.job.answer(approvalId: a.approvalId, accept: false)
+        await run.value
+        #expect(h.replies().first?["result"] == ["decision": "decline"])
+    }
+
+    @Test func networkApprovalCarriesTarget() async throws {
+        let fx = FileManager.default.temporaryDirectory.appendingPathComponent("job-net-\(UUID().uuidString).ndjson")
+        try """
+        {"id":1,"result":{}}
+        {"id":2,"result":{"thread":{"id":"t1"}}}
+        {"id":3,"result":{"turn":{"id":"u1","status":"inProgress"}}}
+        {"method":"item/commandExecution/requestApproval","id":6,"params":{"threadId":"t1","turnId":"u1","itemId":"c1","startedAtMs":1,"networkApprovalContext":{"host":"example.com","protocol":"https"}}}
+        {"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u1","status":"completed"}}}
+
+        """.write(to: fx, atomically: true, encoding: .utf8)
+        let h = JobHarness(fixture: fx.path, write: true)
+        let run = Task { await h.job.run() }
+        let s = await h.job.wait(timeout: .seconds(10))
+        let a = try #require(s.approval)
+        #expect(a.kind == "command")
+        #expect(a.command == nil)
+        #expect(a.network == "https://example.com")
+        #expect(a.files == nil)
+        await h.job.shutdown()
+        await run.value
+    }
+
     @Test func failedTurnReportsError() async throws {
         let fx = FileManager.default.temporaryDirectory.appendingPathComponent("job-fail-\(UUID().uuidString).ndjson")
         try """

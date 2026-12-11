@@ -19,10 +19,39 @@ public enum JobStatus: String, Codable, Sendable {
 
 public struct PendingApproval: Codable, Sendable, Equatable {
     public var approvalId: String
+    /// `command`（コマンドの実行・通信）か `fileChange`（ファイルの書き換え）。
     public var kind: String
     public var command: String?
     public var cwd: String?
     public var reason: String?
+    /// fileChange: 書き換えるファイル（`item/started` の `changes[].path`）。分からなければ nil。
+    public var files: [String]?
+    /// fileChange: この下への書き込みを（この会話の間）まとめて許すよう求めているフォルダ。
+    public var grantRoot: String?
+    /// command: 通信の許可を求めている相手（`<protocol>://<host>`。`networkApprovalContext` から）。
+    public var network: String?
+
+    public init(approvalId: String, kind: String, command: String? = nil, cwd: String? = nil,
+                reason: String? = nil, files: [String]? = nil, grantRoot: String? = nil, network: String? = nil) {
+        self.approvalId = approvalId
+        self.kind = kind
+        self.command = command
+        self.cwd = cwd
+        self.reason = reason
+        self.files = files
+        self.grantRoot = grantRoot
+        self.network = network
+    }
+
+    /// 利用者に見せる短い説明（コマンド → 通信の相手 → ファイル → 理由 → 種類の順に、あるもの）。
+    public var summary: String {
+        if let c = command, !c.isEmpty { return c }
+        if let n = network, !n.isEmpty { return "通信: " + n }
+        if let f = files, !f.isEmpty { return "書き換え: " + f.joined(separator: ", ") }
+        if let g = grantRoot, !g.isEmpty { return "書き込み: " + g + " の下" }
+        if let r = reason, !r.isEmpty { return r }
+        return kind
+    }
 }
 
 public struct JobSnapshot: Codable, Sendable, Equatable {
@@ -70,6 +99,8 @@ public actor Job {
     private var lastError: String?
     private var errorText: String?
     private var activity: [String] = []
+    /// `item/started` の fileChange の書き換え先（itemId → パス）。承認の頼みに添える。
+    private var fileChanges: [String: [String]] = [:]
     private var waiters: [UUID: CheckedContinuation<JobSnapshot, Never>] = [:]
 
     public init(id: String, session: String, client: AppServerClient, request: JobRequest,
@@ -229,7 +260,9 @@ public actor Job {
             case "commandExecution":
                 note("コマンド: " + (item["command"]?.stringValue ?? ""))
             case "fileChange":
-                note("ファイル変更")
+                let paths = item["changes"]?.arrayValue?.compactMap { $0["path"]?.stringValue } ?? []
+                if let iid = item["id"]?.stringValue { fileChanges[iid] = paths }
+                note("ファイル変更" + (paths.isEmpty ? "" : ": " + paths.joined(separator: ", ")))
             default: break
             }
         case "item/completed":
@@ -266,10 +299,18 @@ public actor Job {
             Task { await c.respond(id: rid, result: ["decision": "decline"]) }
             return
         }
+        var network: String?
+        if let ctx = params["networkApprovalContext"], let host = ctx["host"]?.stringValue, !host.isEmpty {
+            network = ctx["protocol"]?.stringValue.map { "\($0)://\(host)" } ?? host
+        }
+        let files = params["itemId"]?.stringValue.flatMap { fileChanges[$0] }
         let p = PendingApproval(approvalId: aid, kind: kind,
                                 command: params["command"]?.stringValue,
                                 cwd: params["cwd"]?.stringValue,
-                                reason: params["reason"]?.stringValue)
+                                reason: params["reason"]?.stringValue,
+                                files: kind == "fileChange" ? files.flatMap { $0.isEmpty ? nil : $0 } : nil,
+                                grantRoot: params["grantRoot"]?.stringValue,
+                                network: network)
         let limit = approvalTimeout
         let t = Task { [weak self] in
             try? await Task.sleep(for: limit)
@@ -277,7 +318,7 @@ public actor Job {
             await self?.resolve(aid, decision: "decline", by: "timeout")
         }
         approvals.append(Approval(pending: p, requestId: rid, timeoutTask: t))
-        note("承認待ち: " + (p.command ?? kind))
+        note("承認待ち: " + p.summary)
         emit(.approvalPending, Self.json(p))
         notifyWaiters()
     }

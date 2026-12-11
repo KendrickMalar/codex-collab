@@ -9,7 +9,7 @@
 
 ## 2. codex に頼む目安
 - 重い調査、別の視点での点検、長い作業は codex に頼める。`codex_start` で始め、`codex_wait` を繰り返して結果を待つ。
-- `needs_approval` が返ったら、command と reason を平易に示して `AskUserQuestion` で利用者に聞き、答えを `codex_approve` で返す。
+- `needs_approval` が返ったら、approval の中身（command＝コマンド、network＝通信の相手、files＝書き換えるファイル、grantRoot＝まとめて書き込みを許すフォルダ、reason＝理由のうち、あるもの全部）を平易に示して `AskUserQuestion` で利用者に聞き、答えを `codex_approve` で返す。
 - 書き込み（`write: true`）は、利用者がはっきり頼んだときだけ使う。
 - codex の作業は小さなウィンドウに流れる、と利用者に一言伝えてよい。
 - codex-worker に任せた場合、承認で止まって戻ってきたら、自分で利用者に聞いて codex_approve し、codex_wait で続ける。
