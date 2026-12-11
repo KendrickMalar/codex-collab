@@ -80,26 +80,43 @@ public func routeWindowCommands(link: WindowLink, host: ToolHost) -> Task<Void, 
 }
 
 /// 標準入出力で MCP を動かす。依頼の出来事はウィンドウ（ソケット）へ流し、窓の「止める」を受ける。
-/// 標準入力の終わり・SIGTERM で、走っている依頼を止めてから返る。
+/// 標準入力の終わり・SIGTERM・SIGINT・SIGHUP で、走っている依頼を止めてから返る。
 public func runStdioServer(environment: [String: String] = ProcessInfo.processInfo.environment) async throws {
     let link = WindowLink(environment: environment)
     let host = ToolHost(environment: environment, events: { link.enqueue($0) })
     let router = routeWindowCommands(link: link, host: host)
     let server = await makeServer(host: host)
-    signal(SIGTERM, SIG_IGN)
-    let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
-    term.setEventHandler {
-        Task {
-            await host.shutdownAll()
-            await link.shutdown()
-            exit(0)
+    let stopping = StopOnce()
+    let signals = [SIGTERM, SIGINT, SIGHUP].map { sig -> DispatchSourceSignal in
+        signal(sig, SIG_IGN)
+        let src = DispatchSource.makeSignalSource(signal: sig, queue: .global())
+        src.setEventHandler {
+            guard stopping.first() else { return }
+            Task {
+                await host.shutdownAll()
+                await link.shutdown()
+                exit(0)
+            }
         }
+        src.resume()
+        return src
     }
-    term.resume()
     try await server.start(transport: StdioTransport())
     await server.waitUntilCompleted()
     await host.shutdownAll()
     await link.shutdown()
     router.cancel()
-    term.cancel()
+    for s in signals { s.cancel() }
+}
+
+/// 終わりの手続きを 1 度だけ始める（シグナルが重なって来ても）。
+final class StopOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    func first() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if done { return false }
+        done = true
+        return true
+    }
 }
