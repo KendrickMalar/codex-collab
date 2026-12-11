@@ -1,14 +1,14 @@
 # codex-collab（collab プラグイン）
 
 Claude Code から codex に作業を頼めるプラグインです。
-codex が何をしているかは、小さなウィンドウにリアルタイムで流れます。
+codex が何をしているかは、小さなウィンドウにその場で流れます。
 許可が必要なときは、Claude との会話の中で聞かれます。
 
 ## 必要なもの
 
 - Apple Silicon の Mac（macOS 14 以上）
 - Claude Code（デスクトップアプリでもターミナル版でも可）
-- codex と、そのログイン。ChatGPT のアプリに入っている codex でも使えます。入れ方・ログインは公式の案内を見てください: https://developers.openai.com/codex
+- codex と、そのログイン。ChatGPT のアプリに入っている codex も探します。入れ方・ログインは公式の案内を見てください: https://developers.openai.com/codex
 
 ## 入れ方（デスクトップアプリ）
 
