@@ -1,0 +1,14 @@
+{
+  "name": "codex-collab",
+  "owner": { "name": "KendrickMalar" },
+  "metadata": {
+    "description": "Claude Code から codex に頼み、作業をウィンドウで見るプラグイン"
+  },
+  "plugins": [
+    {
+      "name": "collab",
+      "description": "codex への依頼、作業の実況ウィンドウ、スキル化・サブエージェント化の提案",
+      "source": "./"
+    }
+  ]
+}
