@@ -50,11 +50,17 @@ private func firstCommand(_ link: WindowLink, within: Duration) async -> WireCom
         #expect(took < .milliseconds(500)) // 送りは待たない（繋ぎは裏で試す）
         #expect(await until { launches.all.count == 1 })
         #expect(launches.all.first == ["/nonexistent/CodexCollab.app", "--socket", link.socketPath])
-        // 諦めた後に次の依頼が来ても、繋がるまでは起こし直さない
+        // 試している間の次の依頼では起こし直さない
+        await link.send(ev("j1b", .jobStarted))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(launches.all.count == 1)
+        // 起こしても繋がらないまま試しが終わったら、次の依頼でもう 1 度だけ起こす（止まりきらない）
         try await Task.sleep(for: .milliseconds(400))
         await link.send(ev("j2", .jobStarted))
+        #expect(await until { launches.all.count == 2 })
+        await link.send(ev("j2", .notification)) // 知らせだけでは起こさない
         try await Task.sleep(for: .milliseconds(400))
-        #expect(launches.all.count == 1)
+        #expect(launches.all.count == 2)
         await link.shutdown()
     }
 
@@ -173,11 +179,17 @@ private func firstCommand(_ link: WindowLink, within: Duration) async -> WireCom
         let root = "/tmp/cc-root-\(UUID().uuidString.prefix(6))"
         defer { try? FileManager.default.removeItem(atPath: root) }
         let env = ["CLAUDE_PLUGIN_ROOT": root, "CLAUDE_PLUGIN_DATA": "/tmp/cc-data"]
-        #expect(WindowLink.appURL(environment: env) == nil) // アプリが無ければ起こさない
-        #expect(WindowLink.appURL(environment: [:]) == nil)
+        let exe = "\(root)/dist/collab-mcp"
+        #expect(WindowLink.appURL(environment: env, executablePath: exe) == nil) // アプリが無ければ起こさない
+        #expect(WindowLink.appURL(environment: [:], executablePath: nil) == nil)
         try FileManager.default.createDirectory(atPath: "\(root)/dist/CodexCollab.app", withIntermediateDirectories: true)
-        #expect(WindowLink.appURL(environment: env)?.path == "\(root)/dist/CodexCollab.app")
+        #expect(WindowLink.appURL(environment: env, executablePath: nil)?.path == "\(root)/dist/CodexCollab.app")
+        // CLAUDE_PLUGIN_ROOT が無ければ、実行ファイルの隣から探す
+        #expect(WindowLink.appURL(environment: [:], executablePath: exe)?.path == "\(root)/dist/CodexCollab.app")
+        #expect(WindowLink.appURL(environment: [:], executablePath: "/nonexistent/collab-mcp") == nil)
+        // ソケットは環境（CLAUDE_PLUGIN_DATA）に左右されない
         let link = WindowLink(environment: env)
-        #expect(link.socketPath == "/tmp/cc-data/window.sock")
+        #expect(link.socketPath == WindowSocket.path())
+        #expect(WindowLink(environment: [:]).socketPath == link.socketPath)
     }
 }

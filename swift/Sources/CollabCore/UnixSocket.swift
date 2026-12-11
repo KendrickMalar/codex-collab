@@ -10,6 +10,10 @@ public enum SocketError: Error, Equatable, Sendable {
     case addressInUse(String)
     /// ソケットでないファイルがそのパスにある（消さない）。
     case notASocket(String)
+    /// ソケットの置き場のフォルダの持ち主が自分でない（使わない）。
+    case notOwned(String)
+    /// 繋いだ相手が別の利用者（閉じる）。
+    case peerNotSameUser
     /// システムコールの失敗（名前と errno）。
     case system(String, Int32)
 }
@@ -44,6 +48,19 @@ public enum UnixSocket {
             throw error
         }
         return fd
+    }
+
+    /// 繋いだ相手の uid（`getpeereid`）。取れなければ nil。
+    public static func peerUID(_ fd: Int32) -> uid_t? {
+        var uid: uid_t = 0
+        var gid: gid_t = 0
+        guard getpeereid(fd, &uid, &gid) == 0 else { return nil }
+        return uid
+    }
+
+    /// 繋いだ相手が `uid`（既定は自分）と同じ利用者か。
+    public static func peerIsSameUser(_ fd: Int32, uid: uid_t = getuid()) -> Bool {
+        peerUID(fd) == uid
     }
 
     /// 繋いだ fd の共通の設定（SIGPIPE を出さない・書き込みは最大 2 秒で諦める）。

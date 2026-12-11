@@ -41,6 +41,8 @@ public final class SocketServer: @unchecked Sendable {
         source.setEventHandler { [weak self] in
             let c = accept(fd, nil, nil)
             guard c >= 0 else { return }
+            // 別の利用者からの繋ぎは受けない。
+            guard UnixSocket.peerIsSameUser(c) else { Darwin.close(c); return }
             guard let self else { Darwin.close(c); return }
             self.adopt(c, onEvent: onEvent, onDisconnect: onDisconnect)
         }

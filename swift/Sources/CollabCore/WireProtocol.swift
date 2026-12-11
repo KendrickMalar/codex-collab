@@ -101,32 +101,55 @@ public enum WireCodec {
     }
 }
 
-/// ウィンドウのソケットの置き場。
+/// ウィンドウのソケットの置き場。環境変数に頼らない、利用者ごとに決まった 1 つのパス。
+///
+/// MCP サーバー（Claude Code が起こす）と窓（Dock・Finder から起こすこともある）で同じ値になるよう、
+/// `CLAUDE_PLUGIN_DATA`・`TMPDIR` は読まない。
 public enum WindowSocket {
     /// sockaddr_un の sun_path（104 バイト、終端の NUL を含む）に収まる長さの上限（これ未満）。
     public static let maxPathBytes = 104
+    public static let fileName = "codex-collab.sock"
 
-    /// `${CLAUDE_PLUGIN_DATA}/window.sock`。長すぎる・無いときは `${TMPDIR:-/tmp}/codex-collab-<uid>.sock`、
-    /// それも長すぎれば `/tmp/codex-collab-<uid>.sock`。
-    public static func path(environment: [String: String] = ProcessInfo.processInfo.environment,
-                            uid: uid_t = getuid()) -> String {
-        if let data = environment["CLAUDE_PLUGIN_DATA"], !data.isEmpty {
-            let p = (data as NSString).appendingPathComponent("window.sock")
+    /// `confstr(_CS_DARWIN_USER_TEMP_DIR)`（利用者ごとの 0700 のフォルダ）＋ `codex-collab.sock`。
+    /// 取れない・長すぎるときは `/tmp/codex-collab-<uid>/codex-collab.sock`（フォルダは 0700 で作り、持ち主を確かめる）。
+    public static func path(userTempDir: String? = darwinUserTempDir(), uid: uid_t = getuid()) -> String {
+        if let dir = userTempDir, !dir.isEmpty {
+            let p = (dir as NSString).appendingPathComponent(fileName)
             if p.utf8.count < maxPathBytes { return p }
         }
-        let name = "codex-collab-\(uid).sock"
-        if let tmp = environment["TMPDIR"], !tmp.isEmpty {
-            let p = (tmp as NSString).appendingPathComponent(name)
-            if p.utf8.count < maxPathBytes { return p }
-        }
-        return "/tmp/\(name)"
+        return fallbackDirectory(uid: uid) + "/" + fileName
+    }
+
+    /// confstr が失敗したときの置き場のフォルダ。
+    public static func fallbackDirectory(uid: uid_t = getuid()) -> String {
+        "/tmp/codex-collab-\(uid)"
+    }
+
+    /// `confstr(_CS_DARWIN_USER_TEMP_DIR)`。取れなければ nil。
+    public static func darwinUserTempDir() -> String? {
+        let n = confstr(_CS_DARWIN_USER_TEMP_DIR, nil, 0)
+        guard n > 0 else { return nil }
+        var buf = [CChar](repeating: 0, count: n)
+        guard confstr(_CS_DARWIN_USER_TEMP_DIR, &buf, n) > 0 else { return nil }
+        let s = String(cString: buf)
+        return s.isEmpty ? nil : s
     }
 
     /// ソケットの親フォルダが無ければ 0700 で作る（途中のフォルダも）。
-    public static func ensureParentDirectory(of path: String) throws {
+    /// あれば持ち主を確かめる。自分（`uid`）のもの、または root の sticky なフォルダ（`/tmp` など）だけを使い、
+    /// ほかは投げる（他人が先に作った `/tmp/codex-collab-<uid>` を使わない）。
+    public static func ensureParentDirectory(of path: String, uid: uid_t = getuid()) throws {
         let dir = (path as NSString).deletingLastPathComponent
-        guard !dir.isEmpty, !FileManager.default.fileExists(atPath: dir) else { return }
-        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
+        guard !dir.isEmpty else { return }
+        if !FileManager.default.fileExists(atPath: dir) {
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+        }
+        var st = stat()
+        guard stat(dir, &st) == 0 else { throw SocketError.system("stat", errno) }
+        let sharedSticky = st.st_uid == 0 && (st.st_mode & S_ISVTX) != 0
+        guard (st.st_mode & S_IFMT) == S_IFDIR, st.st_uid == uid || sharedSticky else {
+            throw SocketError.notOwned(dir)
+        }
     }
 }

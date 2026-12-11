@@ -43,26 +43,56 @@ import Testing
         #expect(WireCodec.decodeCommand(Data(#"{"v":1}"#.utf8)) == nil)
     }
 
-    @Test func socketPathPrefersPluginData() {
-        let p = WindowSocket.path(environment: ["CLAUDE_PLUGIN_DATA": "/Users/x/.claude/plugins/data/codex-collab",
-                                                "TMPDIR": "/var/folders/ab/T/"], uid: 501)
-        #expect(p == "/Users/x/.claude/plugins/data/codex-collab/window.sock")
+    @Test func socketPathIgnoresEnvironment() {
+        // confstr の利用者ごとのフォルダ ＋ codex-collab.sock。環境変数（CLAUDE_PLUGIN_DATA・TMPDIR）は読まない。
+        #expect(WindowSocket.path(userTempDir: "/var/folders/ab/cd/T/", uid: 501)
+                == "/var/folders/ab/cd/T/codex-collab.sock")
+        // 既定（引数なし）は実際の confstr の値で、プロセスの環境に左右されない。
+        let real = WindowSocket.path()
+        #expect(real.hasSuffix("/codex-collab.sock"))
+        #expect(real.utf8.count < WindowSocket.maxPathBytes)
+        if let dir = WindowSocket.darwinUserTempDir() {
+            #expect(real == (dir as NSString).appendingPathComponent("codex-collab.sock"))
+        }
     }
 
-    @Test func socketPathFallsBackWhenTooLong() {
-        let long = "/Users/x/" + String(repeating: "d", count: 100)
-        let p = WindowSocket.path(environment: ["CLAUDE_PLUGIN_DATA": long, "TMPDIR": "/var/folders/ab/T/"], uid: 501)
-        #expect(p == "/var/folders/ab/T/codex-collab-501.sock")
-        #expect(WindowSocket.path(environment: [:], uid: 7) == "/tmp/codex-collab-7.sock")
-        #expect(WindowSocket.path(environment: ["CLAUDE_PLUGIN_DATA": "", "TMPDIR": ""], uid: 7) == "/tmp/codex-collab-7.sock")
-        let longTmp = "/" + String(repeating: "t", count: 110)
-        #expect(WindowSocket.path(environment: ["CLAUDE_PLUGIN_DATA": long, "TMPDIR": longTmp], uid: 7)
-                == "/tmp/codex-collab-7.sock")
+    @Test func socketPathFallsBackWhenConfstrFails() {
+        #expect(WindowSocket.path(userTempDir: nil, uid: 7) == "/tmp/codex-collab-7/codex-collab.sock")
+        #expect(WindowSocket.path(userTempDir: "", uid: 7) == "/tmp/codex-collab-7/codex-collab.sock")
+        // 長すぎるときも同じ
+        let long = "/" + String(repeating: "t", count: 110)
+        #expect(WindowSocket.path(userTempDir: long, uid: 7) == "/tmp/codex-collab-7/codex-collab.sock")
         // ちょうど 103 バイトは通り、104 バイトは落ちる
-        let d103 = "/" + String(repeating: "a", count: 103 - 1 - "/window.sock".utf8.count)
-        #expect(WindowSocket.path(environment: ["CLAUDE_PLUGIN_DATA": d103], uid: 7).utf8.count == 103)
-        let d104 = d103 + "a"
-        #expect(WindowSocket.path(environment: ["CLAUDE_PLUGIN_DATA": d104], uid: 7) == "/tmp/codex-collab-7.sock")
+        let d103 = "/" + String(repeating: "a", count: 103 - 1 - "/codex-collab.sock".utf8.count)
+        #expect(WindowSocket.path(userTempDir: d103, uid: 7).utf8.count == 103)
+        #expect(WindowSocket.path(userTempDir: d103 + "a", uid: 7) == "/tmp/codex-collab-7/codex-collab.sock")
+    }
+
+    @Test func ensureParentDirectoryRejectsForeignOwner() throws {
+        let dir = "/tmp/cc-o-\(UUID().uuidString.prefix(8))"
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        // 自分のもの → 通る。別の uid のもの（として見る）→ 投げる。
+        try WindowSocket.ensureParentDirectory(of: "\(dir)/codex-collab.sock")
+        #expect(throws: SocketError.notOwned(dir)) {
+            try WindowSocket.ensureParentDirectory(of: "\(dir)/codex-collab.sock", uid: getuid() &+ 1)
+        }
+        // /tmp（root の sticky）は誰でも使える
+        try WindowSocket.ensureParentDirectory(of: "/tmp/x.sock", uid: getuid() &+ 1)
+    }
+
+    @Test func peerUIDIsSelf() throws {
+        let path = "/tmp/cc-p-\(UUID().uuidString.prefix(8)).sock"
+        defer { unlink(path) }
+        let l = try UnixSocket.listen(path: path)
+        defer { close(l) }
+        let c = try UnixSocket.connect(path: path)
+        defer { close(c) }
+        #expect(UnixSocket.peerUID(c) == getuid())
+        #expect(UnixSocket.peerIsSameUser(c))
+        #expect(!UnixSocket.peerIsSameUser(c, uid: getuid() &+ 1))
+        #expect(UnixSocket.peerUID(-1) == nil)
     }
 
     @Test func ensureParentDirectoryCreatesPrivateDir() throws {

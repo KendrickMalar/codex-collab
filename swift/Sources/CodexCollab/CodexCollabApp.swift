@@ -5,7 +5,7 @@ import SwiftUI
 /// codex の作業を見せる窓。
 ///
 /// - MCP サーバーが `open -g -a CodexCollab.app --args --socket <path>` で起こす。`--socket` が無ければ
-///   `WindowSocket.path(environment:)`。
+///   `WindowSocket.path()`（環境に頼らない決まった置き場。Dock・Finder から起こしても MCP サーバーと同じ）。
 /// - ソケットに生きている待ち手がいる（別の窓が動いている）ときは、すぐ終わる。
 /// - 窓は 1 つ。閉じたらアプリも終わる（次の依頼で MCP サーバーが起こし直す）。
 @main
@@ -30,8 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let controller = FeedController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let path = FeedController.socketPath(arguments: CommandLine.arguments,
-                                             environment: ProcessInfo.processInfo.environment)
+        let path = FeedController.socketPath(arguments: CommandLine.arguments)
         do {
             try controller.start(path: path)
         } catch SocketError.addressInUse {
@@ -60,11 +59,11 @@ final class FeedController {
     /// 依頼の持ち主（その依頼の出来事を送ってきた繋ぎ）。「止める」はここへ送る。
     @ObservationIgnored private var owners: [String: ConnectionID] = [:]
 
-    static func socketPath(arguments: [String], environment: [String: String]) -> String {
+    static func socketPath(arguments: [String]) -> String {
         if let i = arguments.firstIndex(of: "--socket"), i + 1 < arguments.count, !arguments[i + 1].isEmpty {
             return arguments[i + 1]
         }
-        return WindowSocket.path(environment: environment)
+        return WindowSocket.path()
     }
 
     func start(path: String) throws {
