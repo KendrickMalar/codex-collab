@@ -12,11 +12,10 @@ case "serve":
 case "hook" where args.count >= 2:
     // hook は何があっても終了 0。標準出力には JSON だけを出す。
     let env = ProcessInfo.processInfo.environment
-    let stdin = FileHandle.standardInput.readDataToEndOfFile()
     var out: String?
     switch args[1] {
     case "session-start": out = await Hooks.sessionStart(env: env)
-    case "user-prompt-submit": out = Hooks.userPromptSubmit(stdin: stdin, env: env)
+    case "user-prompt-submit": out = Hooks.userPromptSubmit(stdin: FileHandle.standardInput.readDataToEndOfFile(), env: env)
     default: break
     }
     if let out, !out.isEmpty { print(out) }

@@ -38,6 +38,17 @@ private func parse(_ s: String) -> [String: Any]? {
         #expect(parse(out) != nil)
     }
 
+    @Test func uncancellableHealthIsBounded() async throws {
+        let start = Date()
+        let out = await Hooks.sessionStart(env: [:], health: {
+            await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
+                DispatchQueue.global().asyncAfter(deadline: .now() + 5) { c.resume(returning: "遅い警告") }
+            }
+        }, limit: .milliseconds(300))
+        #expect(Date().timeIntervalSince(start) < 1.0)
+        #expect(!out.contains("遅い警告"))
+    }
+
     @Test func userPromptSubmitCountsAndNudges() throws {
         let data = tmpDir()
         let env = ["CLAUDE_PLUGIN_DATA": data]

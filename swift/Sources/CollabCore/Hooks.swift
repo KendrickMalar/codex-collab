@@ -33,13 +33,12 @@ public enum Hooks {
     }
 
     /// 健全性の確認を limit 秒で打ち切る。超えたら nil（警告なし）。
+    /// グループの join を待たない競争。check が取り消しに応えなくても limit で返る。
     static func healthMessage(limit: Duration, check: @escaping @Sendable () async -> String?) async -> String? {
-        await withTaskGroup(of: String??.self) { group in
-            group.addTask { .some(await check()) }
-            group.addTask { try? await Task.sleep(for: limit); return .none }
-            let first = await group.next() ?? .none
-            group.cancelAll()
-            return first ?? nil
+        await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
+            let once = OnceFlag()
+            Task { let r = await check(); if once.claim() { cont.resume(returning: r) } }
+            Task { try? await Task.sleep(for: limit); if once.claim() { cont.resume(returning: nil) } }
         }
     }
 
@@ -89,4 +88,10 @@ public enum Hooks {
                now.timeIntervalSince(m) > 7 * 86400 { try? fm.removeItem(atPath: p) }
         }
     }
+}
+
+private final class OnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
 }
