@@ -42,14 +42,29 @@ public func makeServer(host: ToolHost = ToolHost()) async -> Server {
     return server
 }
 
-/// 標準入出力で MCP を動かす。標準入力の終わり・SIGTERM で、走っている依頼を止めてから返る。
-public func runStdioServer(host: ToolHost = ToolHost()) async throws {
+/// ウィンドウからの命令を ToolHost へ渡す（interrupt → その依頼を止める）。`commands` が終わると返る。
+@discardableResult
+public func routeWindowCommands(link: WindowLink, host: ToolHost) -> Task<Void, Never> {
+    Task {
+        for await c in link.commands where c.kind == "interrupt" {
+            await host.interrupt(jobId: c.job)
+        }
+    }
+}
+
+/// 標準入出力で MCP を動かす。依頼の出来事はウィンドウ（ソケット）へ流し、窓の「止める」を受ける。
+/// 標準入力の終わり・SIGTERM で、走っている依頼を止めてから返る。
+public func runStdioServer(environment: [String: String] = ProcessInfo.processInfo.environment) async throws {
+    let link = WindowLink(environment: environment)
+    let host = ToolHost(environment: environment, events: { link.enqueue($0) })
+    let router = routeWindowCommands(link: link, host: host)
     let server = await makeServer(host: host)
     signal(SIGTERM, SIG_IGN)
     let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
     term.setEventHandler {
         Task {
             await host.shutdownAll()
+            await link.shutdown()
             exit(0)
         }
     }
@@ -57,5 +72,7 @@ public func runStdioServer(host: ToolHost = ToolHost()) async throws {
     try await server.start(transport: StdioTransport())
     await server.waitUntilCompleted()
     await host.shutdownAll()
+    await link.shutdown()
+    router.cancel()
     term.cancel()
 }

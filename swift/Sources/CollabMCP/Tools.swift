@@ -115,6 +115,14 @@ public actor ToolHost {
         activeId = nil
     }
 
+    /// 依頼を止める（ウィンドウの「止める」から）。知らない jobId なら false。
+    @discardableResult
+    public func interrupt(jobId: String) async -> Bool {
+        guard let job = jobs[jobId] else { return false }
+        await job.interrupt()
+        return true
+    }
+
     private func start(_ args: [String: Value]) async -> CallTool.Result {
         guard let prompt = args["prompt"]?.stringValue,
               !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

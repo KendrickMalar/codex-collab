@@ -14,7 +14,8 @@ struct MCPHarness {
     let client: Client
     let record: URL
 
-    static func make(fixture: String?, locator: CodexLocator? = nil) async throws -> MCPHarness {
+    static func make(fixture: String?, locator: CodexLocator? = nil,
+                     events: @escaping @Sendable (WireEvent) -> Void = { _ in }) async throws -> MCPHarness {
         let record = FileManager.default.temporaryDirectory
             .appendingPathComponent("mcp-record-\(UUID().uuidString).ndjson")
         var env = ProcessInfo.processInfo.environment
@@ -22,7 +23,8 @@ struct MCPHarness {
         env["FAKE_FIXTURE"] = fixture.map { fixtures.appendingPathComponent($0).path } ?? "/dev/null"
         env["FAKE_RECORD"] = record.path
         let host = ToolHost(environment: env, locator: locator,
-                            defaultCwd: FileManager.default.temporaryDirectory.path)
+                            defaultCwd: FileManager.default.temporaryDirectory.path,
+                            events: events)
         let (ct, st) = await InMemoryTransport.createConnectedPair()
         let server = await makeServer(host: host)
         try await server.start(transport: st)
