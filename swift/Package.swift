@@ -27,7 +27,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "collab-mcp",
-            dependencies: ["CollabMCP"]
+            dependencies: ["CollabMCP", "CollabCore"]
         ),
         // 窓（CodexCollab.app の中身）。Info.plist は scripts/build-dist.sh が .app に組む。
         .executableTarget(
