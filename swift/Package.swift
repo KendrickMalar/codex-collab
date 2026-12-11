@@ -11,6 +11,11 @@ let package = Package(
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.1"),
     ],
     targets: [
+        .target(name: "CollabCore"),
+        .testTarget(
+            name: "CollabCoreTests",
+            dependencies: ["CollabCore"]
+        ),
         .target(
             name: "CollabMCP",
             dependencies: [.product(name: "MCP", package: "swift-sdk")]
