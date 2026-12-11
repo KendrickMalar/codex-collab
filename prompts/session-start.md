@@ -12,6 +12,7 @@
 - `needs_approval` が返ったら、command と reason を平易に示して `AskUserQuestion` で利用者に聞き、答えを `codex_approve` で返す。
 - 書き込み（`write: true`）は、利用者がはっきり頼んだときだけ使う。
 - codex の作業は小さなウィンドウに流れる、と利用者に一言伝えてよい。
+- codex-worker に任せた場合、承認で止まって戻ってきたら、自分で利用者に聞いて codex_approve し、codex_wait で続ける。
 
 ## 3. 利用者にターミナルの操作を頼まない
 - コマンドの実行やファイルの手編集を利用者に求めない。必要な作業は自分で行うか、代わりの方法を示す。

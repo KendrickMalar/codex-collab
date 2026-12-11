@@ -5,10 +5,10 @@ allowed-tools: mcp__plugin_collab_collab__codex_start, mcp__plugin_collab_collab
 
 codex との連携の動作確認をします。利用者は非エンジニアなので、平易な日本語で話し、ターミナルの操作は頼まないでください。
 
-1. `mcp__plugin_collab_collab__codex_start` を呼びます（write は付けない）。prompt は次の文にします。
+1. `mcp__plugin_collab_collab__codex_start` を呼びます（write は付けない）。cwd には、いまのプロジェクト（作業フォルダ）の絶対パスを渡します。prompt は次の文にします。
    「`echo step1; sleep 1; echo step2; sleep 1; echo step3` を流して、結果だけ答えてください」
    - isError で返ったら（codex が使えない状態など）、返ってきた案内を平易な言葉でそのまま伝え、ここで止まります。先へ進みません。
-2. 返った jobId で `mcp__plugin_collab_collab__codex_wait` を呼び、running でなくなるまで繰り返します。
+2. 返った jobId で `mcp__plugin_collab_collab__codex_wait` を呼び、running でなくなるまで繰り返します（最大 40 回、約 30 分。超えたら「まだ動いています」と jobId を伝えて止まる）。
    - この間、「codex の作業が小さなウィンドウに流れます」と一言伝えます。
    - needs_approval が返ることは想定していません。返ったら内容を伝えて止まります。
    - failed・interrupted なら error を平易に伝えて止まります。
