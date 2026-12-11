@@ -45,6 +45,15 @@ jobs:
       - name: swift test
         shell: bash
         run: cd swift && swift test
+      - name: Set app version
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          plutil -replace CFBundleShortVersionString -string "$VERSION" swift/Sources/CodexCollab/Info.plist
+          plutil -replace CFBundleVersion -string "$VERSION" swift/Sources/CodexCollab/Info.plist
+          plutil -lint swift/Sources/CodexCollab/Info.plist
       - name: Build dist
         shell: bash
         run: |
@@ -66,7 +75,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f dist .claude-plugin/plugin.json
+          git add -f dist .claude-plugin/plugin.json swift/Sources/CodexCollab/Info.plist
           git commit -m "release: v$VERSION"
           git tag "v$VERSION"
           git push --atomic origin main "v$VERSION"

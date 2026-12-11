@@ -146,6 +146,9 @@ public actor ToolHost {
             return Self.error("write は true か false で渡してください。")
         }
         let write = args["write"]?.boolValue ?? false
+        if write, Self.isTooBroadForWrite(cwd, home: environment["HOME"] ?? NSHomeDirectory()) {
+            return Self.error("この場所では書き換えを頼めません。作業用のフォルダを指定してください")
+        }
         // 枠の確保は await の前に同期で行う（actor の再入で 2 本が通らないように）。
         // 確保中の別の start は、確かめ終わるまで「動いています」で断る。
         guard !starting else { return Self.busy(nil) }
@@ -230,6 +233,16 @@ public actor ToolHost {
             if activeId == id { activeId = nil }
             return false
         }
+    }
+
+    /// 書き込みを頼むには広すぎる場所（`/` と利用者のホーム。シンボリックリンクを解き、整えてから比べる）。
+    static func isTooBroadForWrite(_ cwd: String, home: String) -> Bool {
+        func norm(_ p: String) -> String {
+            let s = URL(fileURLWithPath: p).standardizedFileURL.resolvingSymlinksInPath().path
+            return s.count > 1 && s.hasSuffix("/") ? String(s.dropLast()) : s
+        }
+        let c = norm(cwd)
+        return c == "/" || (!home.isEmpty && c == norm(home))
     }
 
     private static func busy(_ id: String?) -> CallTool.Result {

@@ -166,6 +166,35 @@ struct MCPHarness {
         #expect(relative.text.contains("作業フォルダは絶対パスで渡してください"))
     }
 
+    @Test func writeRefusedAtRootOrHome() async throws {
+        let h = try await MCPHarness.make(fixture: nil)
+        let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+        for cwd in ["/", "/.", home, home + "/", home + "/."] {
+            let r = try await h.call("codex_start", ["prompt": "x", "cwd": .string(cwd), "write": true])
+            #expect(r.isError, "\(cwd)")
+            #expect(r.text == "この場所では書き換えを頼めません。作業用のフォルダを指定してください", "\(cwd)")
+        }
+        #expect(ToolHost.isTooBroadForWrite("/tmp", home: home) == false)
+        #expect(ToolHost.isTooBroadForWrite(home + "/proj", home: home) == false)
+        // 読むだけなら同じ場所でも通る
+        let ro = try await h.call("codex_start", ["prompt": "x", "cwd": "/", "write": false])
+        #expect(!ro.isError, "\(ro.text)")
+        await h.host.shutdownAll()
+    }
+
+    @Test func versionFromPluginJSON() throws {
+        let root = "/tmp/cc-ver-\(UUID().uuidString.prefix(6))"
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        try FileManager.default.createDirectory(atPath: "\(root)/.claude-plugin", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: "\(root)/dist", withIntermediateDirectories: true)
+        try Data(#"{"name":"collab","version":"1.2.3"}"#.utf8).write(to: URL(fileURLWithPath: "\(root)/.claude-plugin/plugin.json"))
+        #expect(PluginVersion.resolve(environment: ["CLAUDE_PLUGIN_ROOT": root], executablePath: nil) == "1.2.3")
+        // CLAUDE_PLUGIN_ROOT が無ければ、実行ファイル（dist/collab-mcp）から辿る
+        #expect(PluginVersion.resolve(environment: [:], executablePath: "\(root)/dist/collab-mcp") == "1.2.3")
+        #expect(PluginVersion.resolve(environment: [:], executablePath: "/nonexistent/dist/collab-mcp") == "0.0.0")
+        #expect(PluginVersion.resolve(environment: ["CLAUDE_PLUGIN_ROOT": "/nonexistent"], executablePath: nil) == "0.0.0")
+    }
+
     /// 同時の codex_start 2 本のうち、通るのはちょうど 1 本（F-13）。
     @discardableResult
     private func expectOneAdmitted(_ h: MCPHarness) async throws -> String {

@@ -1,7 +1,34 @@
 import Foundation
 import MCP
 
-public let collabVersion = "0.0.1"
+/// プラグインの版（`.claude-plugin/plugin.json` の version）。読めなければ "0.0.0"。
+public let collabVersion = PluginVersion.resolve()
+
+public enum PluginVersion {
+    public static let fallback = "0.0.0"
+
+    /// `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`、無ければ実行ファイルから辿った
+    /// `<exe>/../../.claude-plugin/plugin.json`（collab-mcp は `dist/` にある）の version。
+    public static func resolve(environment: [String: String] = ProcessInfo.processInfo.environment,
+                               executablePath: String? = Bundle.main.executablePath) -> String {
+        var files: [URL] = []
+        if let root = environment["CLAUDE_PLUGIN_ROOT"], !root.isEmpty {
+            files.append(URL(fileURLWithPath: root).appendingPathComponent(".claude-plugin/plugin.json"))
+        }
+        if let exe = executablePath, !exe.isEmpty {
+            files.append(URL(fileURLWithPath: exe).resolvingSymlinksInPath()
+                .deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent(".claude-plugin/plugin.json"))
+        }
+        for f in files {
+            guard let d = try? Data(contentsOf: f),
+                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                  let v = o["version"] as? String, !v.isEmpty else { continue }
+            return v
+        }
+        return fallback
+    }
+}
 
 /// ping の返事（JSON 文字列）。A-8 の確かめに使う。
 public func pingJSON(environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
