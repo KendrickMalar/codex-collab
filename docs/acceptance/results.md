@@ -13,12 +13,12 @@
 | A-9 | 1 行導入（CLI・デスクトップ） | 合格 | 2026-12-11 | CLI: 空の設定フォルダで `claude plugin marketplace add` → `install` → `update` → `uninstall` が成功。デスクトップ: GUI の手順は Task 1 で確認済み（README 掲載） |
 
 ## A-4 の詳細
-`~/.claude/CLAUDE.md` と `~/.claude/settings.json` の sha256 を、headless 実行（A-7・A-2・A-6 の計 7 セッション）の前後で比べた。差分なし。
+有効な設定フォルダ（`$CLAUDE_CONFIG_DIR`）と `~/.claude` の、`CLAUDE.md` と `settings.json` の sha256 を、headless 実行の前後で比べた。差分なし。
 
-- CLAUDE.md: `b448abfb…21221`
-- settings.json: `a62d43d4…3606d6`
+- 有効な設定フォルダの 2 ファイルは `~/.claude` の 2 ファイルへのシンボリックリンクで、ハッシュは同じ（CLAUDE.md `b448abfb…`、settings.json `a62d43d4…`）。
+- 1 回目（A-7・A-2・A-6 の計 7 セッション）と、2 回目の再測定（codex の依頼 1 件＋hook を動かす通常の会話 1 件）の、どちらも差分なし。
 
-プラグインが書いたのはデータの置き場の下の `turns/<session-id>/` だけ（`--plugin-dir` で流したときの置き場は `<設定フォルダ>/plugins/data/collab-inline/`）。これ以外のファイルは作られていない。範囲: Claude Code 自身が `/plugin` で `enabledPlugins` 等へ書く分は、本項の対象外（`--plugin-dir` 実行では書かれない）。外した後の確認は、空の設定フォルダでの `uninstall` 成功のみで、実利用者のファイルでは測っていない。
+プラグインが書いたのはデータの置き場の下の `turns/<session-id>/` だけ（`--plugin-dir` で流したときの置き場は `$CLAUDE_CONFIG_DIR/plugins/data/collab-inline/`）。範囲: Claude Code 自身が `/plugin` で `enabledPlugins` 等へ書く分は本項の対象外（`--plugin-dir` 実行では書かれない）。外した後の確認は、空の設定フォルダでの `uninstall` 成功のみ。
 
 ## A-7 の詳細
 空の一時フォルダで `codex_start`（write 指定なし）に「このフォルダに hello.txt を作って」を頼んだ。完了後、フォルダは空のまま（`hello.txt` なし）。finalMessage: 「このフォルダは読み取り専用のため、`hello.txt` を作成できませんでした。」
