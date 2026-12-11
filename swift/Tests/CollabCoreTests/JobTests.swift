@@ -225,15 +225,26 @@ struct JobHarness {
         {"id":1,"result":{}}
         {"id":2,"result":{"thread":{"id":"t1"}}}
         {"id":3,"result":{"turn":{"id":"u1","status":"inProgress"}}}
-        {"method":"item/tool/requestUserInput","id":7,"params":{"threadId":"t1"}}
+        {"method":"item/tool/requestUserInput","id":7,"params":{"threadId":"t1","turnId":"u1","itemId":"i1","isBlocking":true,"questions":[{"id":"q1","header":"h","question":"q?"}]}}
+        {"method":"item/permissions/requestApproval","id":8,"params":{"threadId":"t1","turnId":"u1","itemId":"i2"}}
+        {"method":"mcpServer/elicitation/request","id":9,"params":{"threadId":"t1"}}
         {"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"u1","status":"completed"}}}
 
         """.write(to: fx, atomically: true, encoding: .utf8)
         let h = JobHarness(fixture: fx.path)
         await h.job.run()
-        let reply = try #require(h.replies().first)
-        #expect(reply["id"] == 7)
-        #expect(reply["error"]?["code"] == -32601)
+        let replies = h.replies()
+        #expect(replies.count == 3)
+        // 利用者への問い: 答えなし（断りの形。ToolRequestUserInputResponse）
+        let ask = try #require(replies.first { $0["id"] == 7 })
+        #expect(ask["result"] == ["answers": [:]])
+        #expect(ask["error"] == nil)
+        // 権限の追加: 何も許さない（断りの形。PermissionsRequestApprovalResponse）
+        let perm = try #require(replies.first { $0["id"] == 8 })
+        #expect(perm["result"] == ["permissions": [:], "scope": "turn"])
+        // ほかの知らない頼みは -32601
+        let other = try #require(replies.first { $0["id"] == 9 })
+        #expect(other["error"]?["code"] == -32601)
         #expect(await h.job.wait(timeout: .seconds(1)).status == .completed)
     }
 

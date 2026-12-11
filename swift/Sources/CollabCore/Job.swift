@@ -242,6 +242,14 @@ public actor Job {
                 addApproval(rid, kind: "command", params: params)
             case "item/fileChange/requestApproval":
                 addApproval(rid, kind: "fileChange", params: params)
+            case "item/permissions/requestApproval":
+                // 権限の追加は扱わない。何も許さない答え（断り）を返す。
+                note("権限の追加を断りました")
+                await client.respond(id: rid, result: ["permissions": [:], "scope": "turn"])
+            case "item/tool/requestUserInput":
+                // codex から利用者への問いは扱わない。答えなしで返す（断り）。
+                note("codex からの問いに答えずに返しました")
+                await client.respond(id: rid, result: ["answers": [:]])
             default:
                 await client.respondError(id: rid, code: -32601, message: "method not supported: \(method)")
             }
