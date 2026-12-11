@@ -7,7 +7,7 @@
 # job: Job の試験用。受けた行を全部 $FAKE_RECORD へ書く（あれば）。fixture を順に流し、
 #   応答の行は要求（id と method のある行）を 1 件受けてから、その要求の id に付け替えて出す。
 #   サーバーからの頼み（{"method":..,"id":..}）は出した後、返事（method の無い行）を受けるまで止まる。
-#   {"_sent"..} の行（録画の控え）は飛ばす。fixture を使い切ったら、標準入力の終わりまで読み続け、
+#   {"_sent"..} の行（録画の控え）は飛ばす。{"_exit"..} の行で終了 3（途中で落ちる codex）。fixture を使い切ったら、標準入力の終わりまで読み続け、
 #   要求には {"thread":{"id":"t-fake"},"turn":{"id":"u-fake","status":"inProgress"}} を返す。
 fixture="$1"; mode="${2:-replay}"
 getmethod() { sed -E 's/.*"method":"([^"]*)".*/\1/' <<<"$1"; }
@@ -44,6 +44,7 @@ job)
     while IFS= read -r l <&3 || [ -n "$l" ]; do
       [ -z "$l" ] && continue
       [[ $l == '{"_sent"'* ]] && continue
+      [[ $l == '{"_exit"'* ]] && { echo "fake: exit mid-turn" >&2; exit 3; }
       if [[ $l == '{"id":'* && ( $l == *'"result":'* || $l == *'"error":'* ) ]]; then
         readreq || exit 0
         rid=$(getid "$q")

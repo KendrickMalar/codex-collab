@@ -162,7 +162,8 @@ struct JobHarness {
         #expect(end.approval == nil)
         let reply = try #require(h.replies().first)
         #expect(reply["result"] == ["decision": "decline"])
-        #expect(h.sink.all.contains { $0.kind == .approvalResolved })
+        let resolved = try #require(h.sink.all.first { $0.kind == .approvalResolved })
+        #expect(resolved.payload?["by"] == "timeout")
     }
 
     @Test func shutdownDeclinesPendingAndStops() async throws {
@@ -174,6 +175,8 @@ struct JobHarness {
         await run.value
         let reply = try #require(h.replies().first)
         #expect(reply["result"] == ["decision": "decline"])
+        let resolved = try #require(h.sink.all.first { $0.kind == .approvalResolved })
+        #expect(resolved.payload?["by"] == "shutdown")
         let end = await h.job.wait(timeout: .seconds(1))
         #expect(end.status != .running && end.status != .needsApproval)
         #expect(end.approval == nil)
@@ -248,6 +251,51 @@ struct JobHarness {
         let s = await h.job.wait(timeout: .seconds(1))
         #expect(s.status == .failed)
         #expect(s.error == "boom")
+    }
+
+    @Test func shutdownBeforeRunReturnsPromptly() async throws {
+        let h = JobHarness(fixture: nil)
+        await h.job.shutdown()
+        let t0 = ContinuousClock.now
+        await h.job.run()
+        #expect(ContinuousClock.now - t0 < .seconds(1))
+        let s = await h.job.wait(timeout: .seconds(1))
+        #expect(s.status == .interrupted)
+        #expect(!h.sink.all.contains { $0.kind == .jobStarted })
+        #expect(h.sink.all.filter { $0.kind == .jobEnded }.count == 1)
+        #expect(h.received().isEmpty) // codex を起こしていない
+        await #expect(throws: (any Error).self) { _ = try await h.client.request("x", .object([:])) }
+    }
+
+    @Test func codexExitMidTurnFails() async throws {
+        let fx = FileManager.default.temporaryDirectory.appendingPathComponent("job-exit-\(UUID().uuidString).ndjson")
+        try """
+        {"id":1,"result":{}}
+        {"id":2,"result":{"thread":{"id":"t1"}}}
+        {"id":3,"result":{"turn":{"id":"u1","status":"inProgress"}}}
+        {"method":"item/completed","params":{"item":{"type":"agentMessage","id":"m1","text":"working"}}}
+        {"_exit":3}
+
+        """.write(to: fx, atomically: true, encoding: .utf8)
+        let h = JobHarness(fixture: fx.path)
+        await h.job.run()
+        let s = await h.job.wait(timeout: .seconds(1))
+        #expect(s.status == .failed)
+        #expect(!(s.error ?? "").isEmpty)
+        #expect(h.sink.all.last?.kind == .jobEnded)
+    }
+
+    @Test func interruptBeforeTurnIdSendsInterrupt() async throws {
+        let h = JobHarness(fixture: nil)
+        await h.job.interrupt() // turnId はまだ無い → turn/start の後に送る
+        let run = Task { await h.job.run() }
+        #expect(await h.waitForRecord { $0.contains { $0["method"]?.stringValue == "turn/interrupt" } })
+        let methods = h.received().compactMap { $0["method"]?.stringValue }
+        #expect(methods.firstIndex(of: "turn/start")! < methods.firstIndex(of: "turn/interrupt")!)
+        let p = try #require(h.receivedRequest("turn/interrupt")?["params"])
+        #expect(p == ["threadId": "t-fake", "turnId": "u-fake"])
+        await h.job.shutdown()
+        await run.value
     }
 
     @Test func wireEventUnknownKindDecodes() throws {

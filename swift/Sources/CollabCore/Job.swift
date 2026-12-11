@@ -90,11 +90,18 @@ public actor Job {
     public func run() async {
         guard !started else { return }
         started = true
+        // run() の前に shutdown された（終わっている）なら、codex を起こさない。
+        guard terminal == nil else { return }
         emit(.jobStarted, ["prompt": .string(request.prompt), "cwd": .string(request.cwd), "write": .bool(request.write)])
         do {
             try await client.start()
         } catch {
             await finish(.failed, error: "codex を起こせませんでした: \(error)")
+            return
+        }
+        // start を待つ間に shutdown された。
+        if terminal != nil {
+            await client.stop()
             return
         }
         let stream = client.inbound
@@ -208,6 +215,8 @@ public actor Job {
     }
 
     private func handleNotification(_ method: String, _ params: JSONValue) async {
+        // 終わった後の知らせは生のまま流すだけで、状態は変えない。
+        guard terminal == nil else { return }
         switch method {
         case "turn/started":
             if turnId == nil, let u = params["turn"]?["id"]?.stringValue { turnId = u }
@@ -246,13 +255,14 @@ public actor Job {
     }
 
     private func addApproval(_ rid: JSONValue, kind: String, params: JSONValue) {
+        approvalCounter += 1
+        let aid = "\(id)-a\(approvalCounter)"
         if terminal != nil {
+            emit(.approvalResolved, ["approvalId": .string(aid), "decision": "decline", "by": "ended"])
             let c = client
             Task { await c.respond(id: rid, result: ["decision": "decline"]) }
             return
         }
-        approvalCounter += 1
-        let aid = "\(id)-a\(approvalCounter)"
         let p = PendingApproval(approvalId: aid, kind: kind,
                                 command: params["command"]?.stringValue,
                                 cwd: params["cwd"]?.stringValue,
@@ -273,9 +283,9 @@ public actor Job {
         guard let i = approvals.firstIndex(where: { $0.pending.approvalId == aid }) else { return }
         let a = approvals.remove(at: i)
         a.timeoutTask?.cancel()
-        await client.respond(id: a.requestId, result: ["decision": .string(decision)])
         note("承認の答え: \(decision)")
         emit(.approvalResolved, ["approvalId": .string(aid), "decision": .string(decision), "by": .string(by)])
+        await client.respond(id: a.requestId, result: ["decision": .string(decision)])
     }
 
     private func declineAll(by: String) async {
@@ -303,6 +313,9 @@ public actor Job {
         for a in approvals { a.timeoutTask?.cancel() }
         let leftover = approvals
         approvals = []
+        for a in leftover {
+            emit(.approvalResolved, ["approvalId": .string(a.pending.approvalId), "decision": "decline", "by": "ended"])
+        }
         for a in leftover {
             await client.respond(id: a.requestId, result: ["decision": "decline"])
         }
