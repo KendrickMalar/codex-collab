@@ -1,5 +1,5 @@
 {
   "name": "collab",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Claude Code と codex を協調させるプラグイン（配り方の試作）"
 }
