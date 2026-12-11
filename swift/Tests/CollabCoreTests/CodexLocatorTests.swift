@@ -73,4 +73,17 @@ private func locator(
         #expect(old.contains("0.170.9") && old.contains("0.171.0") && !old.contains("ターミナル"))
         #expect(try #require(locator().userMessage(.notLoggedIn)).contains("ログイン"))
     }
+
+    @Test func unparseableVersionIsNotFound() async {
+        let l = locator(existing: ["/opt/homebrew/bin/codex"]) { _, _, _ in (0, "garbage\n") }
+        guard case .notFound = await l.checkHealth() else { Issue.record("not notFound"); return }
+    }
+
+    @Test func defaultRunTimesOutWithGrandchild() async {
+        let start = ContinuousClock.now
+        let r = await CodexLocator.defaultRun(
+            URL(fileURLWithPath: "/bin/sh"), ["-c", "sleep 30 & echo x; sleep 30"], .seconds(1))
+        #expect(ContinuousClock.now - start < .seconds(3))
+        #expect(r.status != 0)
+    }
 }

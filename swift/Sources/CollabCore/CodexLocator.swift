@@ -114,6 +114,8 @@ public struct CodexLocator: Sendable {
         }
     }
 
+    /// パイプの EOF を待たない実行。終了通知（＋短い猶予）か期限のどちらか早い方で、ちょうど 1 回だけ返す。
+    /// 期限では SIGTERM、1 秒後に SIGKILL。孫がパイプを握っていても期限を超えて待たない。
     public static let defaultRun: Runner = { url, args, timeout in
         await withCheckedContinuation { (cont: CheckedContinuation<(status: Int32, stdout: String), Never>) in
             let p = Process()
@@ -123,24 +125,45 @@ public struct CodexLocator: Sendable {
             p.standardOutput = out
             p.standardError = FileHandle.nullDevice
             p.standardInput = FileHandle.nullDevice
-            DispatchQueue.global().async {
-                do { try p.run() } catch { cont.resume(returning: (-1, "")); return }
-                let timedOut = LockedFlag()
-                let timer = DispatchWorkItem { timedOut.set(); p.terminate() }
-                let secs = Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18
-                DispatchQueue.global().asyncAfter(deadline: .now() + secs, execute: timer)
-                let data = out.fileHandleForReading.readDataToEndOfFile()
-                p.waitUntilExit()
-                timer.cancel()
-                cont.resume(returning: timedOut.value ? (-1, "") : (p.terminationStatus, String(decoding: data, as: UTF8.self)))
+            let state = RunState()
+            let finish: @Sendable (Int32?) -> Void = { forced in
+                guard state.claim() else { return }
+                out.fileHandleForReading.readabilityHandler = nil
+                let status = forced ?? p.terminationStatus
+                cont.resume(returning: (status, forced == nil ? String(decoding: state.data, as: UTF8.self) : ""))
+            }
+            out.fileHandleForReading.readabilityHandler = { h in
+                let d = h.availableData
+                if d.isEmpty { h.readabilityHandler = nil } else { state.append(d) }
+            }
+            p.terminationHandler = { _ in
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { finish(nil) }
+            }
+            do { try p.run() } catch {
+                out.fileHandleForReading.readabilityHandler = nil
+                p.terminationHandler = nil
+                finish(-1)
+                return
+            }
+            let secs = Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18
+            DispatchQueue.global().asyncAfter(deadline: .now() + secs) {
+                guard !state.isClaimed else { return }
+                p.terminate()
+                DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                    if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+                }
+                finish(-1)
             }
         }
     }
 }
 
-private final class LockedFlag: @unchecked Sendable {
+private final class RunState: @unchecked Sendable {
     private let lock = NSLock()
-    private var flag = false
-    func set() { lock.lock(); flag = true; lock.unlock() }
-    var value: Bool { lock.lock(); defer { lock.unlock() }; return flag }
+    private var buf = Data()
+    private var claimed = false
+    func append(_ d: Data) { lock.lock(); buf.append(d); lock.unlock() }
+    var data: Data { lock.lock(); defer { lock.unlock() }; return buf }
+    var isClaimed: Bool { lock.lock(); defer { lock.unlock() }; return claimed }
+    func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if claimed { return false }; claimed = true; return true }
 }
