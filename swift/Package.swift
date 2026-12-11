@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "collab-mcp", targets: ["collab-mcp"]),
+        .executable(name: "CodexCollab", targets: ["CodexCollab"]),
     ],
     dependencies: [
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.1"),
@@ -27,6 +28,12 @@ let package = Package(
         .executableTarget(
             name: "collab-mcp",
             dependencies: ["CollabMCP"]
+        ),
+        // 窓（CodexCollab.app の中身）。Info.plist は scripts/build-dist.sh が .app に組む。
+        .executableTarget(
+            name: "CodexCollab",
+            dependencies: ["CollabCore"],
+            exclude: ["Info.plist"]
         ),
     ]
 )
