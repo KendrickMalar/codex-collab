@@ -5,13 +5,14 @@
 # exit: 要求を 1 件読んだら、何も返さず stderr に書いて終了 3。
 # unknown: 要求を 1 件読み、知らない method の知らせ → 応答の順で返して終了。
 fixture="$1"; mode="${2:-replay}"
+getmethod() { sed -E 's/.*"method":"([^"]*)".*/\1/' <<<"$1"; }
 getid() { sed -E 's/^\{"id":([0-9]+).*/\1/' <<<"$1"; }
 case "$mode" in
 reverse)
   read -r a; read -r b
   ia=$(getid "$a"); ib=$(getid "$b")
-  echo "{\"id\":$ib,\"result\":{\"echo\":$ib}}"
-  echo "{\"id\":$ia,\"result\":{\"echo\":$ia}}"
+  echo "{\"id\":$ib,\"result\":{\"echo\":$ib,\"method\":\"$(getmethod "$b")\"}}"
+  echo "{\"id\":$ia,\"result\":{\"echo\":$ia,\"method\":\"$(getmethod "$a")\"}}"
   ;;
 exit)
   read -r a

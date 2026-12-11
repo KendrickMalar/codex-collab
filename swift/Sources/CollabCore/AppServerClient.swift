@@ -50,6 +50,8 @@ public actor AppServerClient {
     private var pending: [Int: CheckedContinuation<JSONValue, Error>] = [:]
     private var exitError: AppServerError?
     private var readTask: Task<Void, Never>?
+    private var stderrTask: Task<Void, Never>?
+    private var exitCodes: AsyncStream<Int32>?
 
     public init(executable: URL, arguments: [String] = ["app-server"], environment: [String: String]) {
         self.executable = executable
@@ -72,18 +74,35 @@ public actor AppServerClient {
         p.standardError = errPipe
 
         let tail = stderrTail
+        let (errChunks, errCont) = AsyncStream<Data>.makeStream(bufferingPolicy: .unbounded)
         errPipe.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
-            if d.isEmpty { h.readabilityHandler = nil } else { tail.append(d) }
+            if d.isEmpty { h.readabilityHandler = nil; errCont.finish() } else { errCont.yield(d) }
         }
         let (chunks, chunkCont) = AsyncStream<Data>.makeStream(bufferingPolicy: .unbounded)
         outPipe.fileHandleForReading.readabilityHandler = { h in
             let d = h.availableData
             if d.isEmpty { h.readabilityHandler = nil; chunkCont.finish() } else { chunkCont.yield(d) }
         }
-        try p.run()
+        let (exits, exitCont) = AsyncStream<Int32>.makeStream(bufferingPolicy: .unbounded)
+        p.terminationHandler = { proc in
+            exitCont.yield(proc.terminationStatus)
+            exitCont.finish()
+        }
+        do { try p.run() } catch {
+            outPipe.fileHandleForReading.readabilityHandler = nil
+            errPipe.fileHandleForReading.readabilityHandler = nil
+            p.terminationHandler = nil
+            chunkCont.finish(); errCont.finish(); exitCont.finish()
+            inboundContinuation.finish()
+            throw error
+        }
         process = p
         stdin = inPipe.fileHandleForWriting
+        exitCodes = exits
+        stderrTask = Task {
+            for await d in errChunks { tail.append(d) }
+        }
 
         readTask = Task { [weak self] in
             var reader = JSONLineReader()
@@ -129,8 +148,17 @@ public actor AppServerClient {
     public func stop() async {
         try? stdin?.close()
         stdin = nil
-        if let p = process, p.isRunning { p.terminate() }
+        var killer: Task<Void, Never>?
+        if let p = process, p.isRunning {
+            p.terminate()
+            let pid = p.processIdentifier
+            killer = Task.detached {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if !Task.isCancelled { kill(pid, SIGKILL) }
+            }
+        }
         _ = await readTask?.value
+        killer?.cancel()
     }
 
     // MARK: - 内部
@@ -166,9 +194,10 @@ public actor AppServerClient {
         }
     }
 
-    private func processEnded() {
-        let status: Int32
-        if let p = process { p.waitUntilExit(); status = p.terminationStatus } else { status = -1 }
+    private func processEnded() async {
+        var status: Int32 = -1
+        if let exits = exitCodes { for await c in exits { status = c; break } }
+        _ = await stderrTask?.value
         let e = AppServerError.exited(status: status, stderr: stderrTail.text)
         exitError = e
         let waiting = pending

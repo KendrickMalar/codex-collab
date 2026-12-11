@@ -30,9 +30,8 @@ private func makeClient(_ fixture: String, mode: String = "replay") -> AppServer
         async let a = c.request("a", .object([:]))
         async let b = c.request("b", .object([:]))
         let (ra, rb) = try await (a, b)
-        // id は 1 から振る。a=1, b=2 とは限らないので、echo が自分の id と一致する組であることだけ見る
-        #expect(ra != rb)
-        #expect(ra["echo"] != nil && rb["echo"] != nil)
+        #expect(ra["method"]?.stringValue == "a")
+        #expect(rb["method"]?.stringValue == "b")
         await c.stop()
     }
 
