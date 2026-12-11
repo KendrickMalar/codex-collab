@@ -47,7 +47,8 @@ jobs:
         run: cd swift && swift test
       - name: Build dist
         shell: bash
-        run: set -euo pipefail
+        run: |
+          set -euo pipefail
           DEVELOPER_DIR="$(xcode-select -p)" sh scripts/build-dist.sh
       - name: Set plugin version
         shell: bash
