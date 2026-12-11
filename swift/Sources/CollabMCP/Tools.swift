@@ -15,6 +15,8 @@ public actor ToolHost {
     private let events: @Sendable (WireEvent) -> Void
     private var jobs: [String: Job] = [:]
     private var activeId: String?
+    /// codex_start が枠を確保して確かめている間 true。
+    private var starting = false
 
     public init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -118,25 +120,30 @@ public actor ToolHost {
               !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return Self.error("prompt（依頼文）を文字列で渡してください。")
         }
+        if let c = args["cwd"], c.stringValue == nil {
+            return Self.error("cwd は作業フォルダの絶対パスを文字列で渡してください。")
+        }
         let cwd = args["cwd"]?.stringValue ?? defaultCwd
+        guard cwd.hasPrefix("/") else {
+            return Self.error("作業フォルダは絶対パスで渡してください: \(cwd)")
+        }
         var isDir: ObjCBool = false
-        guard cwd.hasPrefix("/"), FileManager.default.fileExists(atPath: cwd, isDirectory: &isDir), isDir.boolValue else {
+        guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDir), isDir.boolValue else {
             return Self.error("作業フォルダが見つかりません: \(cwd)")
         }
         if let w = args["write"], w.boolValue == nil {
             return Self.error("write は true か false で渡してください。")
         }
         let write = args["write"]?.boolValue ?? false
-        if await hasActiveJob() {
-            return Self.error("いま別の依頼が動いています（\(activeId ?? "")）。codex_wait で終わりを待つか、codex_interrupt で止めてから始めてください。")
-        }
+        // 枠の確保は await の前に同期で行う（actor の再入で 2 本が通らないように）。
+        // 確保中の別の start は、確かめ終わるまで「動いています」で断る。
+        guard !starting else { return Self.busy(nil) }
+        starting = true
+        defer { starting = false }
+        if await hasActiveJob() { return Self.busy(activeId) }
         let health = await locator.checkHealth()
         guard case .ok(let url, _) = health else {
             return Self.error(locator.userMessage(health) ?? "Codex を使えません。")
-        }
-        // 健全さを確かめる間に別の start が入っていたら断る。
-        if await hasActiveJob() {
-            return Self.error("いま別の依頼が動いています（\(activeId ?? "")）。codex_wait で終わりを待つか、codex_interrupt で止めてから始めてください。")
         }
         let id = Self.shortId("job-")
         let client = AppServerClient(executable: url, environment: environment)
@@ -212,6 +219,10 @@ public actor ToolHost {
             if activeId == id { activeId = nil }
             return false
         }
+    }
+
+    private static func busy(_ id: String?) -> CallTool.Result {
+        error("いま別の依頼が動いています\(id.map { "（\($0)）" } ?? "")。codex_wait で終わりを待つか、codex_interrupt で止めてから始めてください。")
     }
 
     private static func error(_ text: String) -> CallTool.Result {

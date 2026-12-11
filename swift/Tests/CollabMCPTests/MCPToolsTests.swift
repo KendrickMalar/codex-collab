@@ -157,6 +157,48 @@ struct MCPHarness {
         #expect(try await h.call("codex_start", [:]).isError)
         #expect(try await h.call("codex_start", ["prompt": "x", "cwd": "/nonexistent/dir"]).isError)
         #expect(try await h.call("codex_wait", [:]).isError)
+        let nonString = try await h.call("codex_start", ["prompt": "x", "cwd": 3])
+        #expect(nonString.isError)
+        let relative = try await h.call("codex_start", ["prompt": "x", "cwd": "rel/dir"])
+        #expect(relative.isError)
+        #expect(relative.text.contains("作業フォルダは絶対パスで渡してください"))
+    }
+
+    /// 同時の codex_start 2 本のうち、通るのはちょうど 1 本（F-13）。
+    @discardableResult
+    private func expectOneAdmitted(_ h: MCPHarness) async throws -> String {
+        async let a = h.call("codex_start", ["prompt": "a"])
+        async let b = h.call("codex_start", ["prompt": "b"])
+        let rs = try await [a, b]
+        let ok = rs.filter { !$0.isError }
+        let busy = rs.filter { $0.isError }
+        #expect(ok.count == 1, "\(rs)")
+        #expect(busy.count == 1, "\(rs)")
+        #expect(ok.first.map { $0.text.contains("job-") } == true)
+        #expect(busy.first.map { $0.text.contains("いま別の依頼が動いています") } == true)
+        return try #require(try ok.first.map { try h.json($0.text)["jobId"] as? String } ?? nil)
+    }
+
+    @Test func concurrentStartsAdmitOnlyOne() async throws {
+        // 冷えた状態（前の依頼なし）
+        let cold = try await MCPHarness.make(fixture: nil)
+        try await expectOneAdmitted(cold)
+        await cold.host.shutdownAll()
+        // 前の依頼が終わった後（activeId が終わった依頼を指したまま）
+        // 健全さの確認に同じ遅れを入れ、2 本が確認の間に重なるようにする。
+        let fake = fixtures.appendingPathComponent("fake-codex.sh").path
+        let slow = CodexLocator(
+            environment: ["CODEX_COLLAB_CODEX": fake], fileExists: { $0 == fake }, home: "/nonexistent",
+            run: { _, args, _ in
+                try? await Task.sleep(for: .milliseconds(200))
+                return args == ["--version"] ? (0, "codex-cli 0.171.0") : (0, "")
+            })
+        let warm = try await MCPHarness.make(fixture: "turn-step123.ndjson", locator: slow)
+        let first = try await warm.start()
+        #expect(try await warm.waitUntilNotRunning(first)["status"] as? String == "completed")
+        let id = try await expectOneAdmitted(warm)
+        #expect(try await warm.waitUntilNotRunning(id)["status"] as? String == "completed")
+        await warm.host.shutdownAll()
     }
 
     @Test func interruptThenShutdownAllEndsJob() async throws {
