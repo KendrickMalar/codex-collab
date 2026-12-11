@@ -12,7 +12,7 @@
 
 **Tech Stack:** Swift 6（SwiftPM、`swift-tools-version:6.1`）、`modelcontextprotocol/swift-sdk` 0.12.1（`StdioTransport`）、SwiftUI＋Observation（macOS 14）、swift-testing、GitHub Actions（macOS runner）、ad-hoc 署名。
 
-**Spec:** KunoEnvCore `docs/spec/codex-collab/requirements.md`（ブランチ `docs/codex-collab-grill`、未コミット）。
+**Spec:** 要件書（非公開）。
 
 ## Global Constraints
 
@@ -75,7 +75,7 @@ README.md                           日本語。導入 1 行と GUI 手順
 
 ### Task 0: 要件書の確定
 
-**Files:** KunoEnvCore `docs/spec/codex-collab/requirements.md`（worktree `codex-collab-grill`）
+**Files:** 要件書（非公開）
 
 - [ ] **Step 1:** 要件書の差分をコミット（`docs(codex-collab): grill-me の決定を要件書へ反映`）。
 - [ ] **Step 2:** main worktree で `git merge --no-ff docs/codex-collab-grill`。push は本人に確かめてから。
@@ -237,7 +237,7 @@ README.md                           日本語。導入 1 行と GUI 手順
 - [ ] **Step 2:** A-4: 導入前・使った後・外した後で `~/.claude/CLAUDE.md`・`~/.claude/settings.json` の差分が空（`/plugin` による `enabledPlugins` 等の書き込みは Claude Code 自身のものとして別に記録）。
 - [ ] **Step 3:** A-6 の台本（同じ手順を 3 回繰り返す会話）を `docs/acceptance/a6-script.md` に書いて流し、提案が 1 件だけ出る。
 - [ ] **Step 4:** A-7: 既定で「ファイルを作って」と頼み、書き換わらない。
-- [ ] **Step 5:** 結果の表を KunoEnvCore の要件書 9 節に反映（別 branch）。
+- [ ] **Step 5:** 結果の表を要件書（非公開）の 9 節に反映（別 branch）。
 - [ ] **Step 6:** A-1: 非エンジニア 3 人に試してもらう段取りを本人と決める（コード外）。
 
 ---
@@ -250,6 +250,6 @@ README.md                           日本語。導入 1 行と GUI 手順
 
 ## 未解決の問い
 
-- Task 1 の A-8・A-9 で使う「まっさらな macOS の利用者口座」と「デスクトップアプリでの 1 行の試し」は本人の操作が要る。どの Mac で行うか（この MacBook Pro か、altai など）。
+- Task 1 の A-8・A-9 で使う「まっさらな macOS の利用者口座」と「デスクトップアプリでの 1 行の試し」は本人の操作が要る。どの Mac で行うか（この MacBook Pro か、別の Mac か）。
 - ad-hoc 署名に `--options runtime` を付けて問題が出るか（Task 1 で確かめ、だめなら外す）。
 - 第三者のマーケットプレイスは自動更新が既定 OFF。利用者への更新の届け方（README で `/plugin update` を案内するか、SessionStart で新版を知らせるか）は Task 10 の後に決める。

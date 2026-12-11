@@ -1,0 +1,25 @@
+name: test
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          X="$(ls -d /Applications/Xcode*.app 2>/dev/null | grep -E 'Xcode(_[0-9.]+)?\.app$' | sort -V | tail -n 1 || true)"
+          [ -n "$X" ] || { echo "Xcode が見つかりません"; exit 1; }
+          echo "Using $X"
+          sudo xcode-select -s "$X/Contents/Developer"
+          swift --version
+      - name: swift test
+        shell: bash
+        run: cd swift && swift test
