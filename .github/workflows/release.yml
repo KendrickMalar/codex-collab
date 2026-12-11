@@ -14,37 +14,58 @@ jobs:
     runs-on: macos-15
     steps:
       - name: Validate version
+        shell: bash
         env:
           VERSION: ${{ inputs.version }}
         run: |
+          set -euo pipefail
           echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "version must be X.Y.Z" >&2; exit 1; }
       - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
-      - name: Select newest Xcode
+      - name: Check tag does not exist
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          X="$(ls -d /Applications/Xcode*.app | grep -E 'Xcode(_[0-9.]+)?\.app$' | sort -V | tail -n 1)"
+          set -euo pipefail
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null || git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            echo "タグ v$VERSION は既にあります" >&2; exit 1
+          fi
+      - name: Select newest Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          X="$(ls -d /Applications/Xcode*.app 2>/dev/null | grep -E 'Xcode(_[0-9.]+)?\.app$' | sort -V | tail -n 1 || true)"
+          [ -n "$X" ] || { echo "Xcode が見つかりません"; exit 1; }
           echo "Using $X"
           sudo xcode-select -s "$X/Contents/Developer"
           swift --version
       - name: swift test
+        shell: bash
         run: cd swift && swift test
       - name: Build dist
-        run: DEVELOPER_DIR="$(xcode-select -p)" sh scripts/build-dist.sh
+        shell: bash
+        run: set -euo pipefail
+          DEVELOPER_DIR="$(xcode-select -p)" sh scripts/build-dist.sh
       - name: Set plugin version
+        shell: bash
         env:
           VERSION: ${{ inputs.version }}
         run: |
+          set -euo pipefail
           jq --arg v "$VERSION" '.version = $v' .claude-plugin/plugin.json > /tmp/plugin.json
           mv /tmp/plugin.json .claude-plugin/plugin.json
       - name: Commit, push, tag
+        shell: bash
         env:
           VERSION: ${{ inputs.version }}
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f dist .claude-plugin/plugin.json
           git commit -m "release: v$VERSION"
           git tag "v$VERSION"
-          git push origin main "v$VERSION"
+          git push --atomic origin main "v$VERSION"

@@ -10,7 +10,7 @@
 CI がリリース成果物を main へ直接 commit するのは意図どおり（人の直コミットではなく bot）。main に保護を掛けるときは bot の push を許す。
 
 ## 利用者への更新の届き方
-第三者のマーケットプレイスの自動更新は既定で切れている。利用者は Claude Code のプラグイン更新（`/plugin` から collab を更新、またはマーケットプレイスの更新）で新しい版を取る。版は `plugin.json` の version で判断される。
+第三者のマーケットプレイスの自動更新は既定で切れている。利用者は `/plugin marketplace update codex-collab` を流し、続けて `/plugin` から collab プラグインを更新する（デスクトップ版は 設定 → プラグイン）。版は `plugin.json` の version で判断される。
 
 ## ローカルで試す
-`sh scripts/build-dist.sh`（Apple Silicon の Mac のみ）。`dist/BUILD_INFO` に commit・swift の版・日時が入る。
+`sh scripts/build-dist.sh`（Apple Silicon の Mac のみ）。`dist/BUILD_INFO` に commit・swift の版・日時が入る。commit はリリース commit の一つ前（ビルドした時点）のもの。
