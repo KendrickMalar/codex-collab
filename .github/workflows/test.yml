@@ -1,0 +1,21 @@
+name: test
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          X="$(ls -d /Applications/Xcode*.app | grep -E 'Xcode(_[0-9.]+)?\.app$' | sort -V | tail -n 1)"
+          echo "Using $X"
+          sudo xcode-select -s "$X/Contents/Developer"
+          swift --version
+      - name: swift test
+        run: cd swift && swift test

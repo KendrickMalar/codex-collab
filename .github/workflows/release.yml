@@ -1,0 +1,50 @@
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (X.Y.Z)"
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "version must be X.Y.Z" >&2; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Select newest Xcode
+        run: |
+          X="$(ls -d /Applications/Xcode*.app | grep -E 'Xcode(_[0-9.]+)?\.app$' | sort -V | tail -n 1)"
+          echo "Using $X"
+          sudo xcode-select -s "$X/Contents/Developer"
+          swift --version
+      - name: swift test
+        run: cd swift && swift test
+      - name: Build dist
+        run: DEVELOPER_DIR="$(xcode-select -p)" sh scripts/build-dist.sh
+      - name: Set plugin version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          jq --arg v "$VERSION" '.version = $v' .claude-plugin/plugin.json > /tmp/plugin.json
+          mv /tmp/plugin.json .claude-plugin/plugin.json
+      - name: Commit, push, tag
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f dist .claude-plugin/plugin.json
+          git commit -m "release: v$VERSION"
+          git tag "v$VERSION"
+          git push origin main "v$VERSION"
