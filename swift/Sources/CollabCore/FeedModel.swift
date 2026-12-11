@@ -29,15 +29,26 @@ public struct JobFeed: Identifiable, Equatable, Sendable {
     /// `running`・`needs_approval`・`completed`・`failed`・`interrupted`（JobStatus の生の値）。
     public var status: String
     public var entries: [Entry]
+    /// 依頼文（job_started の `prompt`）。窓が途中で起きたときは nil。
+    public var prompt: String?
 
     public init(id: String, session: String, startedAt: Date, endedAt: Date? = nil,
-                status: String = "running", entries: [Entry] = []) {
+                status: String = "running", entries: [Entry] = [], prompt: String? = nil) {
         self.id = id
         self.session = session
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.status = status
         self.entries = entries
+        self.prompt = prompt
+    }
+
+    /// 履歴の行の見出し: 依頼文の頭 40 字（改行は空白に。長ければ「…」）。依頼文が無ければ空。
+    public var title: String {
+        guard let p = prompt else { return "" }
+        let one = p.split(whereSeparator: \.isNewline).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        return one.count > 40 ? String(one.prefix(40)) + "…" : one
     }
 
     public var isActive: Bool { status == "running" || status == "needs_approval" }
@@ -83,6 +94,7 @@ public final class FeedModel {
         switch e.kind {
         case .jobStarted:
             let i = ensureJob(e)
+            if let p = e.payload?["prompt"]?.stringValue { jobs[i].prompt = p }
             if jobs[i].endedAt == nil { currentID = e.job }
         case .notification:
             guard let p = e.payload, let method = p["method"]?.stringValue else { return }
@@ -93,8 +105,7 @@ public final class FeedModel {
             let aid = p["approvalId"]?.stringValue ?? UUID().uuidString
             pendingApprovals[e.job, default: []].insert(aid)
             var text = "codex が許可を求めています。Claude Code の会話で答えてください"
-            if let c = p["command"]?.stringValue, !c.isEmpty { text += "\n" + c }
-            else if let r = p["reason"]?.stringValue, !r.isEmpty { text += "\n" + r }
+            text += Self.approvalDetail(p)
             jobs[i].entries.append(.approval(text: text))
             if jobs[i].endedAt == nil { jobs[i].status = "needs_approval" }
         case .approvalResolved:
@@ -197,6 +208,20 @@ public final class FeedModel {
     private func add(_ entry: Entry, job i: Int, _ jobID: String) {
         jobs[i].entries.append(entry)
         if let item = entry.itemId { itemIndex[jobID, default: [:]][item] = jobs[i].entries.count - 1 }
+    }
+
+    /// 承認の中身（コマンド・通信の相手・書き換えるファイル・まとめて許すフォルダ・理由）を、あるだけ行にする。
+    private static func approvalDetail(_ p: JSONValue) -> String {
+        var lines: [String] = []
+        if let c = p["command"]?.stringValue, !c.isEmpty { lines.append(c) }
+        if let n = p["network"]?.stringValue, !n.isEmpty { lines.append("通信: " + n) }
+        if case .array(let fs)? = p["files"] {
+            let files = fs.compactMap(\.stringValue)
+            if !files.isEmpty { lines.append("書き換え: " + files.joined(separator: ", ")) }
+        }
+        if let g = p["grantRoot"]?.stringValue, !g.isEmpty { lines.append("書き込み: " + g + " の下") }
+        if let r = p["reason"]?.stringValue, !r.isEmpty { lines.append(r) }
+        return lines.map { "\n" + $0 }.joined()
     }
 
     private static func resolutionText(_ p: JSONValue?) -> String {

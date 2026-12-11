@@ -123,6 +123,39 @@ private func fixtureNotifications(_ name: String, job: String = "j1") throws -> 
         #expect(m.current?.status == "running")
     }
 
+    @Test func approvalEntryShowsFilesAndNetwork() {
+        let m = FeedModel()
+        m.apply(ev(.jobStarted))
+        m.apply(ev(.approvalPending, ["approvalId": "ap1", "kind": "fileChange", "reason": "need write",
+                                      "files": ["/w/a.txt", "/w/b.txt"]]))
+        m.apply(ev(.approvalPending, ["approvalId": "ap2", "kind": "command", "network": "https://example.com"]))
+        m.apply(ev(.approvalPending, ["approvalId": "ap3", "kind": "fileChange", "grantRoot": "/w"]))
+        let texts = (m.current?.entries ?? []).compactMap { e -> String? in
+            if case .approval(let t) = e { return t }
+            return nil
+        }
+        #expect(texts.count == 3)
+        #expect(texts[0].contains("/w/a.txt") && texts[0].contains("/w/b.txt"))
+        #expect(texts[0].contains("need write"))
+        #expect(texts[1].contains("https://example.com"))
+        #expect(texts[2].contains("/w"))
+    }
+
+    @Test func jobTitleFromPrompt() {
+        let m = FeedModel()
+        let long = String(repeating: "あ", count: 50)
+        m.apply(ev(.jobStarted, ["prompt": .string("一行目\n" + long), "cwd": "/w", "write": false]))
+        let t = m.current?.title ?? ""
+        #expect(t.count <= 41) // 40 字 ＋ 「…」
+        #expect(t.hasPrefix("一行目 あ"))
+        #expect(t.hasSuffix("…"))
+        m.apply(ev(.jobStarted, job: "j2", ["prompt": "echo hi"]))
+        #expect(m.job("j2")?.title == "echo hi")
+        // prompt の無い依頼（窓が途中で起きた）は空
+        m.apply(note("item/agentMessage/delta", ["itemId": "a", "delta": "x"], job: "late"))
+        #expect(m.job("late")?.title == "")
+    }
+
     @Test func eventsForUnseenJobCreateIt() {
         // 窓が依頼の途中で起きたとき、job_started を見ていなくても表示する
         let m = FeedModel()

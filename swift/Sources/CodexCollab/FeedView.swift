@@ -69,9 +69,19 @@ private struct HistoryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(job.startedAt, format: .dateTime.hour().minute().second())
-                .font(.callout.monospacedDigit())
-            StatusLabel(status: job.status).font(.caption)
+            if !job.title.isEmpty {
+                Text(job.title)
+                    .font(.callout)
+                    .lineLimit(2)
+                    .help(job.prompt ?? "")
+            }
+            HStack(spacing: 6) {
+                StatusLabel(status: job.status)
+                Text(job.startedAt, format: .dateTime.hour().minute().second())
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .font(.caption)
         }
     }
 }
@@ -151,7 +161,7 @@ private struct EntryView: View {
     var body: some View {
         switch entry {
         case .message(_, let text):
-            Text(text)
+            Text(MessageText.render(text))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         case .command(_, let command, let output, let exitCode):
@@ -187,5 +197,26 @@ private struct EntryView: View {
     private static func tail(_ s: String) -> String {
         guard s.utf8.count > outputTail * 2 else { return s }
         return "…（前を省きました）\n" + String(s.unicodeScalars.suffix(outputTail))
+    }
+}
+
+/// codex の発言の見せ方。行の中の Markdown（太字・コード・リンク）だけを解き、改行はそのまま残す。
+/// ``` だけの行（コードの囲み）は消す。解けなければ素の文字にする。
+enum MessageText {
+    static func render(_ text: String) -> AttributedString {
+        let stripped = text
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { !isFence($0) }
+            .joined(separator: "\n")
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: stripped, options: options)) ?? AttributedString(text)
+    }
+
+    /// ``` で始まり、後ろが言語名だけ（空白を含まない）の行。
+    private static func isFence(_ line: Substring) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.hasPrefix("```") else { return false }
+        let rest = t.drop(while: { $0 == "`" })
+        return !rest.contains(" ")
     }
 }
